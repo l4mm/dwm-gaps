@@ -1,0 +1,142 @@
+--- a/dwm.c
++++ b/dwm.c
+@@ -115,7 +115,7 @@
+ 	float mfact;
+ 	int nmaster;
+ 	int num;
+-	int by;               /* bar geometry */
++	int by, bx, bw;       /* bar geometry */
+ 	int mx, my, mw, mh;   /* screen size */
+ 	int wx, wy, ww, wh;   /* window area  */
+ 	unsigned int seltags;
+@@ -441,7 +441,7 @@
+ 			arg.ui = 1 << i;
+ 		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
+ 			click = ClkLtSymbol;
+-		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad - 2)
++		else if (ev->x > selmon->bw - (int)TEXTW(stext) + lrpad - 2)
+ 			click = ClkStatusText;
+ 		else
+ 			click = ClkWinTitle;
+@@ -573,7 +573,7 @@
+ 				for (c = m->clients; c; c = c->next)
+ 					if (c->isfullscreen)
+ 						resizeclient(c, m->mx, m->my, m->mw, m->mh);
+-				XMoveResizeWindow(dpy, m->barwin, m->wx, m->by, m->ww, bh);
++				XMoveResizeWindow(dpy, m->barwin, m->bx, m->by, m->bw, bh);
+ 			}
+ 			focus(NULL);
+ 			arrange(NULL);
+@@ -714,7 +714,7 @@
+ 	if (m == selmon) { /* status is only drawn on selected monitor */
+ 		drw_setscheme(drw, scheme[SchemeNorm]);
+ 		tw = TEXTW(stext) - lrpad + 2; /* 2px right padding */
+-		drw_text(drw, m->ww - tw, 0, tw, bh, 0, stext, 0);
++		drw_text(drw, m->bw - tw, 0, tw, bh, 0, stext, 0);
+ 	}
+ 
+ 	for (c = m->clients; c; c = c->next) {
+@@ -737,7 +737,7 @@
+ 	drw_setscheme(drw, scheme[SchemeNorm]);
+ 	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
+ 
+-	if ((w = m->ww - tw - x) > bh) {
++	if ((w = m->bw - tw - x) > bh) {
+ 		if (m->sel) {
+ 			drw_setscheme(drw, scheme[m == selmon ? SchemeSel : SchemeNorm]);
+ 			drw_text(drw, x, 0, w, bh, lrpad / 2, m->sel->name, 0);
+@@ -748,7 +748,7 @@
+ 			drw_rect(drw, x, 0, w, bh, 1, 1);
+ 		}
+ 	}
+-	drw_map(drw, m->barwin, 0, 0, m->ww, bh);
++	drw_map(drw, m->barwin, 0, 0, m->bw, bh);
+ }
+ 
+ void
+@@ -1566,7 +1566,7 @@
+ 	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
+ 		die("no fonts could be loaded.");
+ 	lrpad = drw->fonts->h;
+-	bh = drw->fonts->h + 2;
++	bh = barheight > 0 ? barheight : drw->fonts->h + 2;
+ 	updategeom();
+ 	/* init atoms */
+ 	utf8string = XInternAtom(dpy, "UTF8_STRING", False);
+@@ -1773,7 +1773,7 @@
+ {
+ 	selmon->showbar = !selmon->showbar;
+[lam@pc patches]$ cat dwm-g
+dwm-gaps.diff  dwm-grid.diff  
+[lam@pc patches]$ cat dwm-gaps.diff 
+--- a/dwm.c
++++ b/dwm.c
+@@ -1125,7 +1125,7 @@
+ 	if (n > 0) /* override layout symbol */
+ 		snprintf(m->ltsymbol, sizeof m->ltsymbol, "[%d]", n);
+ 	for (c = nexttiled(m->clients); c; c = nexttiled(c->next))
+-		resize(c, m->wx, m->wy, m->ww - 2 * c->bw, m->wh - 2 * c->bw, 0);
++		resize(c, m->wx + gappx, m->wy + gappx, m->ww - 2 * gappx - 2 * c->bw, m->wh - 2 * gappx - 2 * c->bw, 0);
+ }
+ 
+ void
+@@ -1696,7 +1696,8 @@
+ void
+ tile(Monitor *m)
+ {
+-	unsigned int i, n, h, mw, my, ty;
++	unsigned int i, n, h, mw, my, ty, H;
++	int mx0, mx1, sx0, sx1;
+ 	Client *c;
+ 
+ 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
+@@ -1707,17 +1708,31 @@
+ 		mw = m->nmaster ? m->ww * m->mfact : 0;
+ 	else
+ 		mw = m->ww;
++
++	/* horizontal bounds of the master and stack columns (outer gap on the
++	 * screen edges, inner gap of gappx between the two columns) */
++	H = m->wh - gappx;
++	mx0 = m->wx + gappx;
++	sx1 = m->wx + m->ww - gappx;
++	if (n > m->nmaster && m->nmaster) {
++		mx1 = m->wx + mw - gappx / 2;
++		sx0 = m->wx + mw + (gappx - gappx / 2);
++	} else {
++		mx1 = sx1;
++		sx0 = mx0;
++	}
++
+ 	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
+ 		if (i < m->nmaster) {
+-			h = (m->wh - my) / (MIN(n, m->nmaster) - i);
+-			resize(c, m->wx, m->wy + my, mw - (2*c->bw), h - (2*c->bw), 0);
+-			if (my + HEIGHT(c) < m->wh)
+-				my += HEIGHT(c);
++			h = (H - my) / (MIN(n, m->nmaster) - i);
++			resize(c, mx0, m->wy + gappx + my, mx1 - mx0 - 2*c->bw, h - gappx - 2*c->bw, 0);
++			if (my + HEIGHT(c) + gappx < H)
++				my += HEIGHT(c) + gappx;
+ 		} else {
+-			h = (m->wh - ty) / (n - i);
+-			resize(c, m->wx + mw, m->wy + ty, m->ww - mw - (2*c->bw), h - (2*c->bw), 0);
+-			if (ty + HEIGHT(c) < m->wh)
+-				ty += HEIGHT(c);
++			h = (H - ty) / (n - i);
++			resize(c, sx0, m->wy + gappx + ty, sx1 - sx0 - 2*c->bw, h - gappx - 2*c->bw, 0);
++			if (ty + HEIGHT(c) + gappx < H)
++				ty += HEIGHT(c) + gappx;
+ 		}
+ }
+ 
+--- a/config.h
++++ b/config.h
+@@ -3,6 +3,7 @@
+ /* appearance */
+ static const unsigned int borderpx  = 0;        /* border pixel of windows */
+ static const unsigned int snap      = 32;       /* snap pixel */
++static const unsigned int gappx     = 10;       /* gap between windows and screen edges */
+ static const int showbar            = 1;        /* 0 means no bar */
+ static const int topbar             = 0;        /* 0 means bottom bar */
+ static const char *fonts[]          = { "Iosevka Nerd Font:size=14" };
